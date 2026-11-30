@@ -11,37 +11,61 @@ unsigned long OccupancyTimer::total_sit_time = 0;
 unsigned long OccupancyTimer::total_stand_time = 0;
 
 const BuzzerPattern *OccupancyTimer::alarm_pattern = &ALARM_PATTERN;
+const BuzzerJingle *OccupancyTimer::alarm_jingle = NULL;
 TaskHandle_t OccupancyTimer::handle = NULL;
+
+void jingle(void *arg) {
+	BuzzerJingle *jingle = (BuzzerJingle *)arg;
+	pinMode(BUZZER_PIN, OUTPUT);
+
+	size_t num_notes = sizeof(jingle->frequency) / sizeof(jingle->frequency[0]);
+
+	for(int i = 0; i < num_notes; i++) {
+		if(jingle->frequency[i] == 0) {
+			noTone(BUZZER_PIN);
+		} else {
+			tone(BUZZER_PIN, jingle->frequency[i]);
+		}
+
+		vTaskDelay(pdMS_TO_TICKS(jingle->duration_ms[i]));
+	}
+	noTone(BUZZER_PIN);
+	vTaskDelete(NULL);
+}
 
 void alarm(void *arg) {
 	BuzzerPattern *pattern = (BuzzerPattern *)arg;
-	pinMode(pattern->pin, OUTPUT);
+	pinMode(BUZZER_PIN, OUTPUT);
 
 	bool buzzer_on = false;
 	while(true) {
 		if(buzzer_on) {
-			noTone(pattern->pin);
+			noTone(BUZZER_PIN);
 			vTaskDelay(pdMS_TO_TICKS(pattern->off_ms));
 		} else {
-			tone(pattern->pin, 800);
+			tone(BUZZER_PIN, 800);
 			vTaskDelay(pdMS_TO_TICKS(pattern->on_ms));
 		}
 		buzzer_on = !buzzer_on;
 	}
 }
 
-void OccupancyTimer::start_alarm(TaskHandle_t &handle, const BuzzerPattern *pattern) {
+void OccupancyTimer::play_jingle() {
+	xTaskCreate(jingle, "jingle", 2048, (void *)OccupancyTimer::alarm_jingle, 1, NULL);
+}
+
+void OccupancyTimer::start_alarm(TaskHandle_t &handle) {
 	if(handle == NULL) {
-		xTaskCreate(alarm, "alarm", 2048, (void *)pattern, 1, &handle);
+		xTaskCreate(alarm, "alarm", 2048, (void *)OccupancyTimer::alarm_pattern, 1, &handle);
 	}
 }
 
-void OccupancyTimer::stop_alarm(TaskHandle_t &handle, const BuzzerPattern *pattern) {
+void OccupancyTimer::stop_alarm(TaskHandle_t &handle) {
 	if(handle != NULL) {
 		vTaskDelete(handle);
 		handle = NULL;
 	
-		noTone(pattern->pin);
+		noTone(BUZZER_PIN);
 	}
 }
 
@@ -65,15 +89,16 @@ void OccupancyTimer::Tick() {
 				}
 
 				if(sat_too_long_alarm) { /* turn on the buzzer */
-					start_alarm(handle, alarm_pattern);
+					start_alarm(handle);
 				}
 			} else { /* user is standing */
 				total_stand_time += delta; /* stand time can accumulate if the alarm has not gone off (eg: stand for 1.5 minutes, then 0.5 minutes, this is sufficient to reset the sitting timer ) */
-				stop_alarm(handle, alarm_pattern);
+				stop_alarm(handle);
 
 				if(total_stand_time >= stand_time_limit) { /* user stood for long enough */
 					sat_too_long_alarm = false;
 					total_sit_time = total_stand_time = 0;
+					play_jingle();
 				}
 			}
 		} else {
@@ -83,7 +108,8 @@ void OccupancyTimer::Tick() {
 	}
 }
 
-void OccupancyTimer::Init(OccupancyDetector *_detector, const BuzzerPattern *_pattern) {
+void OccupancyTimer::Init(OccupancyDetector *_detector, const BuzzerPattern *_pattern, const BuzzerJingle *_jingle) {
 	detector = _detector;
 	alarm_pattern = (_pattern) ? _pattern : &ALARM_PATTERN;
+	alarm_jingle = (_jingle) ? _jingle : &SIT_OK_JINGLE;
 }

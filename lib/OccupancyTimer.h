@@ -1,8 +1,10 @@
 #ifndef OCCUPANCY_TIMER
 #define OCCUPANCY_TIMER
 
-#include <Arduino.h>
 #include "occupancy.h"
+
+#include <Arduino.h>
+#include "pitches.h"
 
 constexpr uint8_t BUZZER_PIN = 27;
 
@@ -11,12 +13,21 @@ const unsigned long
 	DEFAULT_STAND_TIME = 2*60*1000;
 
 struct BuzzerPattern {
-	uint8_t pin;
 	uint16_t on_ms;
 	uint16_t off_ms;
 };
 
-const BuzzerPattern ALARM_PATTERN{BUZZER_PIN, 250, 250};
+struct BuzzerJingle {
+	const uint16_t *frequency;
+	const uint16_t *duration_ms;
+};
+
+const BuzzerPattern ALARM_PATTERN{250, 250};
+
+										/*    ha            ppy      birth    day         */
+const uint16_t sit_ok_jingle_frequencies[] = {NOTE_C5, 0,   NOTE_C5, NOTE_D5, NOTE_C5};
+const uint16_t sit_ok_jingle_duration_ms[] = {250,     250, 250,     750,     250};
+const BuzzerJingle SIT_OK_JINGLE{sit_ok_jingle_frequencies, sit_ok_jingle_duration_ms};
 
 class OccupancyTimer {
 private:
@@ -30,12 +41,14 @@ private:
 	static unsigned long total_sit_time;
 
 	static const BuzzerPattern *alarm_pattern;
+	static const BuzzerJingle *alarm_jingle;
 	static TaskHandle_t handle;
 
-	static void start_alarm(TaskHandle_t &, const BuzzerPattern *);
-	static void stop_alarm(TaskHandle_t &, const BuzzerPattern *);
+	static void play_jingle();
+	static void start_alarm(TaskHandle_t &);
+	static void stop_alarm(TaskHandle_t &);
 public:
-	static void Init(OccupancyDetector *, const BuzzerPattern * = NULL);
+	static void Init(OccupancyDetector *, const BuzzerPattern * = NULL, const BuzzerJingle * = NULL);
 	static void Tick();
 };
 
