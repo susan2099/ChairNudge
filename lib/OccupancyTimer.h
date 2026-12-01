@@ -12,9 +12,15 @@ const unsigned long
 	DEFAULT_SIT_TIME = 45*60*1000, 
 	DEFAULT_STAND_TIME = 2*60*1000;
 
+/* A burst of `beeps` beeps (on_ms on, off_ms off), then pause_ms of silence, repeated.
+   The pause matters: beeping shakes the MPU-6050, and the detector needs ~4-5 s of
+   stillness after any motion before it rechecks the tilt. Without a long enough pause
+   it never sees the user stand up, so the alarm would never stop. */
 struct BuzzerPattern {
 	uint16_t on_ms;
 	uint16_t off_ms;
+	uint8_t beeps;
+	uint16_t pause_ms;
 };
 
 struct BuzzerJingle {
@@ -23,7 +29,7 @@ struct BuzzerJingle {
 	size_t num_notes; /* the arrays are passed as pointers, so the length has to be stored */
 };
 
-const BuzzerPattern ALARM_PATTERN{250, 250};
+const BuzzerPattern ALARM_PATTERN{250, 250, 3, 7000};
 
 										/*    ha            ppy      birth    day         */
 const uint16_t sit_ok_jingle_frequencies[] = {NOTE_C5, 0,   NOTE_C5, NOTE_D5, NOTE_C5};
@@ -52,6 +58,8 @@ private:
 public:
 	static void Init(OccupancyDetector *, const BuzzerPattern * = NULL, const BuzzerJingle * = NULL);
 	static void Tick();
+	/* true from the moment the sit limit is hit until the user has stood long enough */
+	static bool IsAlarming() { return sat_too_long_alarm; }
 };
 
 #endif

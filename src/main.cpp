@@ -5,7 +5,7 @@
 // one line in InfluxDB line protocol, for example:
 //   chair,dev=chair01 state=1,accel=9.812,wiggle=0.0123,rssi=-61
 // In Grafana these show up as chair_state, chair_accel, chair_wiggle and chair_rssi.
-//   state  = 0 empty, 1 sitting
+//   state  = 0 empty, 1 sitting, 2 overdue (still sitting after the alarm went off)
 //   accel  = acceleration magnitude in m/s^2 (about 9.8 when still)
 //   wiggle = standard deviation of accel over the last 5 s (how much it's moving)
 
@@ -38,6 +38,16 @@ void writeReg(uint8_t reg, uint8_t value) {
   Wire.write(reg);
   Wire.write(value);
   Wire.endTransmission();
+}
+
+// Called at startup and again every minute: if the sensor ever resets (power or I2C
+// glitch) it comes back asleep with its low-pass filter off, which is noisy enough to
+// stop the detector. Rewriting the settings fixes that within a minute.
+void configMPU() {
+  writeReg(0x6B, 0x00);  // wake up
+  writeReg(0x1A, 0x03);  // low-pass filter ~44 Hz
+  writeReg(0x1B, 0x00);  // gyro +/-250 deg/s
+  writeReg(0x1C, 0x00);  // accel +/-2 g
 }
 
 // Reads accel (m/s^2) into a[0..2] and gyro (deg/s) into g[0..2].
@@ -113,29 +123,37 @@ void setup() {
   if (Wire.endTransmission() != 0) {
     Serial.println("MPU-6050 not found at 0x68: check SDA/SCL, 3V3 and GND");
   }
-  writeReg(0x6B, 0x00);  // wake up
-  writeReg(0x1A, 0x03);  // low-pass filter ~44 Hz
-  writeReg(0x1B, 0x00);  // gyro +/-250 deg/s
-  writeReg(0x1C, 0x00);  // accel +/-2 g
+  configMPU();
   connectWiFi();
 
   occTimer.Init(&occupancy);
 }
 
 void loop() {
-  static uint32_t lastSample = 0, lastSend = 0;
+  static uint32_t lastSample = 0, lastSend = 0, lastConfig = 0;
   uint32_t now = millis();
+
+  if (now - lastConfig >= 60000) {
+    lastConfig = now;
+    configMPU();
+  }
   bool changed = false;
 
   if (now - lastSample >= SAMPLE_MS) {
     lastSample = now;
     float a[3], g[3];
     if (readMPU(a, g)) {
+      static uint32_t lastChecks = 0;
       changed = occupancy.update(a[0], a[1], a[2], g[0], g[1], g[2]);
       if (changed) {
         Serial.printf("-> %s (tilt diff %.3f)\n", occupancy.occupied() ? "SITTING" : "EMPTY",
                       occupancy.lastDistance());
+      } else if (occupancy.tiltChecks() != lastChecks) {
+        // Checked the tilt but kept the same state. Useful when tuning: sitting should be > 0.2.
+        Serial.printf("   tilt check: diff %.3f, still %s\n", occupancy.lastDistance(),
+                      occupancy.occupied() ? "SITTING" : "EMPTY");
       }
+      lastChecks = occupancy.tiltChecks();
       float mag = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
       lastAccel = mag;
       sum += mag;
@@ -144,15 +162,26 @@ void loop() {
     }
   }
 
+  occTimer.Tick();
+
+  // 0 empty, 1 sitting, 2 overdue. Standing up during an alarm reports 0 right away,
+  // so the Grafana alert resolves; sitting back down before the break is over
+  // restarts the alarm and goes straight back to 2.
+  static int lastState = -1;
+  int state = occupancy.occupied() ? (OccupancyTimer::IsAlarming() ? 2 : 1) : 0;
+  if (state != lastState) {
+    changed = true;
+    if (state == 2) Serial.println("-> OVERDUE");
+    lastState = state;
+  }
+
   if ((changed || now - lastSend >= SEND_MS) && count > 1) {
     lastSend = now;
     double mean = sum / count;
     double var = sumSq / count - mean * mean;
     float wiggle = var > 0 ? sqrt(var) : 0;
-    sendToGrafana(occupancy.state(), lastAccel, wiggle);
+    sendToGrafana(state, lastAccel, wiggle);
     sum = sumSq = 0;
     count = 0;
   }
-
-  occTimer.Tick();
 }

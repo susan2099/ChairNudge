@@ -54,6 +54,7 @@ bool OccupancyDetector::update(float ax, float ay, float az, float gx, float gy,
     }
     float d = dist(v, base_);
     lastD_ = d;
+    checks_++;
 
     // 3. Decide.
     if (state_ == EMPTY) {

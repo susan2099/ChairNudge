@@ -51,16 +51,14 @@ void alarm(void *arg) {
 	BuzzerPattern *pattern = (BuzzerPattern *)arg;
 	pinMode(BUZZER_PIN, OUTPUT);
 
-	bool buzzer_on = false;
 	while(true) {
-		if(buzzer_on) {
-			buzzer_off();
-			vTaskDelay(pdMS_TO_TICKS(pattern->off_ms));
-		} else {
+		for(uint8_t i = 0; i < pattern->beeps; i++) {
 			buzzer_tone(800);
 			vTaskDelay(pdMS_TO_TICKS(pattern->on_ms));
+			buzzer_off();
+			vTaskDelay(pdMS_TO_TICKS(pattern->off_ms));
 		}
-		buzzer_on = !buzzer_on;
+		vTaskDelay(pdMS_TO_TICKS(pattern->pause_ms)); /* quiet window so the detector can see the user stand */
 	}
 }
 

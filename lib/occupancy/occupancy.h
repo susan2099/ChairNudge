@@ -5,7 +5,7 @@
 // the board by ~0.7 m/s^2, while moving an empty chair only shifts it ~0.1.
 //
 // How it works, one sample at a time at 50 Hz:
-//   1. Motion = 1 s std of accel magnitude > 0.035 m/s^2, or of gyro magnitude > 0.4 deg/s.
+//   1. Motion = 1 s std of accel magnitude > 0.1 m/s^2, or of gyro magnitude > 0.4 deg/s.
 //   2. After motion, wait 3 s of quiet, then average (ax, ay, az) over the last 2 s.
 //      That's the resting tilt v. It's checked once per motion event.
 //   3. d = distance from v to the empty-chair baseline.
@@ -24,7 +24,10 @@ class OccupancyDetector {
 
   struct Config {
     float tiltThreshold = 0.2f;     // m/s^2, distance that counts as "different tilt"
-    float accelMotion = 0.035f;     // m/s^2, 1 s std of accel magnitude
+    // m/s^2, 1 s std of accel magnitude. Was 0.035, but still-chair noise sometimes rose
+    // to 0.035-0.06 on the real board, which blocked every tilt check. Replaying our logs
+    // gives identical results at 0.035 and 0.15, because the gyro catches real motion.
+    float accelMotion = 0.1f;
     float gyroMotion = 0.4f;        // deg/s, 1 s std of gyro magnitude
     uint16_t quietSamples = 150;    // 3 s at 50 Hz
   };
@@ -39,6 +42,7 @@ class OccupancyDetector {
   State state() const { return state_; }
   bool occupied() const { return state_ == SITTING; }
   float lastDistance() const { return lastD_; }  // d from the most recent tilt check
+  uint32_t tiltChecks() const { return checks_; } // goes up by one on every tilt check
 
  private:
   static const int MOTION_WIN = 50;  // 1 s
@@ -58,6 +62,7 @@ class OccupancyDetector {
   float base_[3] = {0, 0, 0};
   float sit_[3] = {0, 0, 0};
   float lastD_ = 0;
+  uint32_t checks_ = 0;
 
   static float stddev(const float *x, int n);
   static float dist(const float *a, const float *b);
