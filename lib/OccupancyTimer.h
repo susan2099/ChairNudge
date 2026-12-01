@@ -20,6 +20,7 @@ struct BuzzerPattern {
 struct BuzzerJingle {
 	const uint16_t *frequency;
 	const uint16_t *duration_ms;
+	size_t num_notes; /* the arrays are passed as pointers, so the length has to be stored */
 };
 
 const BuzzerPattern ALARM_PATTERN{250, 250};
@@ -27,7 +28,8 @@ const BuzzerPattern ALARM_PATTERN{250, 250};
 										/*    ha            ppy      birth    day         */
 const uint16_t sit_ok_jingle_frequencies[] = {NOTE_C5, 0,   NOTE_C5, NOTE_D5, NOTE_C5};
 const uint16_t sit_ok_jingle_duration_ms[] = {250,     250, 250,     750,     250};
-const BuzzerJingle SIT_OK_JINGLE{sit_ok_jingle_frequencies, sit_ok_jingle_duration_ms};
+const BuzzerJingle SIT_OK_JINGLE{sit_ok_jingle_frequencies, sit_ok_jingle_duration_ms,
+	sizeof(sit_ok_jingle_frequencies) / sizeof(sit_ok_jingle_frequencies[0])};
 
 class OccupancyTimer {
 private:

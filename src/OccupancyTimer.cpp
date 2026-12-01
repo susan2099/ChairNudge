@@ -14,22 +14,36 @@ const BuzzerPattern *OccupancyTimer::alarm_pattern = &ALARM_PATTERN;
 const BuzzerJingle *OccupancyTimer::alarm_jingle = NULL;
 TaskHandle_t OccupancyTimer::handle = NULL;
 
+/* noTone() on a pin that isn't playing logs "LEDC is not initialized",
+   so track whether a tone is playing and only stop it when one is. */
+static volatile bool tone_playing = false;
+
+static void buzzer_tone(uint16_t frequency) {
+	tone_playing = true; /* set first: if the alarm task is deleted mid-call, stop_alarm still silences it */
+	tone(BUZZER_PIN, frequency);
+}
+
+static void buzzer_off() {
+	if(tone_playing) {
+		noTone(BUZZER_PIN);
+		tone_playing = false;
+	}
+}
+
 void jingle(void *arg) {
 	BuzzerJingle *jingle = (BuzzerJingle *)arg;
 	pinMode(BUZZER_PIN, OUTPUT);
 
-	size_t num_notes = sizeof(jingle->frequency) / sizeof(jingle->frequency[0]);
-
-	for(int i = 0; i < num_notes; i++) {
+	for(size_t i = 0; i < jingle->num_notes; i++) {
 		if(jingle->frequency[i] == 0) {
-			noTone(BUZZER_PIN);
+			buzzer_off();
 		} else {
-			tone(BUZZER_PIN, jingle->frequency[i]);
+			buzzer_tone(jingle->frequency[i]);
 		}
 
 		vTaskDelay(pdMS_TO_TICKS(jingle->duration_ms[i]));
 	}
-	noTone(BUZZER_PIN);
+	buzzer_off();
 	vTaskDelete(NULL);
 }
 
@@ -40,10 +54,10 @@ void alarm(void *arg) {
 	bool buzzer_on = false;
 	while(true) {
 		if(buzzer_on) {
-			noTone(BUZZER_PIN);
+			buzzer_off();
 			vTaskDelay(pdMS_TO_TICKS(pattern->off_ms));
 		} else {
-			tone(BUZZER_PIN, 800);
+			buzzer_tone(800);
 			vTaskDelay(pdMS_TO_TICKS(pattern->on_ms));
 		}
 		buzzer_on = !buzzer_on;
@@ -64,8 +78,8 @@ void OccupancyTimer::stop_alarm(TaskHandle_t &handle) {
 	if(handle != NULL) {
 		vTaskDelete(handle);
 		handle = NULL;
-	
-		noTone(BUZZER_PIN);
+
+		buzzer_off();
 	}
 }
 
@@ -96,9 +110,11 @@ void OccupancyTimer::Tick() {
 				stop_alarm(handle);
 
 				if(total_stand_time >= stand_time_limit) { /* user stood for long enough */
+					if(sat_too_long_alarm) { /* only cheer if they were actually told to get up */
+						play_jingle();
+					}
 					sat_too_long_alarm = false;
 					total_sit_time = total_stand_time = 0;
-					play_jingle();
 				}
 			}
 		} else {
@@ -110,6 +126,9 @@ void OccupancyTimer::Tick() {
 
 void OccupancyTimer::Init(OccupancyDetector *_detector, const BuzzerPattern *_pattern, const BuzzerJingle *_jingle) {
 	detector = _detector;
+	/* tone() uses LEDC channel 0. Set it up once here; otherwise the core's first tone()
+	   reads the channel before it exists and logs "ledc: LEDC is not initialized". */
+	ledcSetup(0, 1000, 10);
 	alarm_pattern = (_pattern) ? _pattern : &ALARM_PATTERN;
 	alarm_jingle = (_jingle) ? _jingle : &SIT_OK_JINGLE;
 }
