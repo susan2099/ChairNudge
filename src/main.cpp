@@ -165,7 +165,7 @@ void loop() {
   occTimer.Tick();
 
   // 0 empty, 1 sitting, 2 overdue. Standing up during an alarm reports 0 right away,
-  // so the Grafana alert resolves; sitting back down before the break is over
+  // so the dashboard shows it; sitting back down before the break is over
   // restarts the alarm and goes straight back to 2.
   static int lastState = -1;
   int state = occupancy.occupied() ? (OccupancyTimer::IsAlarming() ? 2 : 1) : 0;
